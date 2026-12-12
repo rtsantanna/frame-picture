@@ -28,6 +28,7 @@ services:
       - "/data/photos:/data/photos"                 # biblioteca local (escrita controlada p/ otimizacao)
       - "framepicture_state:/root/.picframe"         # config/estado/db persistentes
       - "./control:/control"                         # ponte host<->container: sync-request + sync-metrics.json (sem Docker socket)
+      - "./deleted:/root/DeletedPictures"            # midias excluidas no porta-retrato (persistente; antes ficava na camada do container)
       - "./start.sh:/start.sh:ro"
       - "./labwc-rc.xml:/labwc-rc.xml:ro"
     environment:

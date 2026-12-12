@@ -12,7 +12,8 @@ that path is updated to the current remote metadata and the divergence is
 removed, so it will not re-appear on the next sync. Never touches the Dropbox
 remote; never deletes personal files (the old copy goes to a .bak kept aside).
 
-Reads : control/resolve-request.json  {"path": "<remote/local relative path>"}
+Reads : control/resolve-current.json  {"path": "<remote/local relative path>"}
+        (trigger: control/resolve-request, consumed at start)
 Writes: the local file under /data/photos, updates manifest + divergences,
         control/resolve-result.json {path, status, detail, ts}
 """
@@ -27,7 +28,10 @@ import time
 CONTROL = os.environ.get("FP_CONTROL_DIR", "/data/frame-picture/control")
 PHOTOS = os.environ.get("PIC_DIR", "/data/photos")
 REMOTE = os.environ.get("FP_RCLONE_REMOTE", "dropbox:")
-REQUEST = os.path.join(CONTROL, "resolve-request.json")
+# The trigger the API touches and framepicture-resolve.path watches. (It used to
+# point at "resolve-request.json", which never exists, so the trigger was never
+# consumed and the path unit re-ran this script in a loop.)
+REQUEST = os.path.join(CONTROL, "resolve-request")
 RESULT = os.path.join(CONTROL, "resolve-result.json")
 MANIFEST = os.path.join(CONTROL, "dropbox-manifest.json")
 DIVERGENCES = os.path.join(CONTROL, "sync-divergences.json")

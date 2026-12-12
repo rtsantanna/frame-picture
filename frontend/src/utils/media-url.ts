@@ -36,6 +36,20 @@ export function normalizeMediaUrl(path: string): string {
 }
 
 /**
+ * Inverse of `normalizeMediaUrl`: recover the backend file path from a media
+ * URL (`.../media?path=<encoded>`). Anything that is not a media URL is
+ * returned unchanged. Used by actions that must address the file itself
+ * (e.g. rotating the current photo), not just display it.
+ */
+export function mediaPathFromUrl(url: string): string {
+  if (!url) return url
+  const marker = url.indexOf('/media?')
+  if (marker < 0) return url
+  const params = new URLSearchParams(url.slice(marker + '/media?'.length))
+  return params.get('path') ?? url
+}
+
+/**
  * Recursively normalize `file_path` on a media item and its nested `items[]`
  * (e.g. portrait-pair layouts). Returns a shallow-copied object so the
  * original WebSocket payload is not mutated.

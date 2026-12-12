@@ -387,11 +387,23 @@ class CatalogService:
         ``action`` is one of ``right`` (+90 clockwise), ``left`` (-90), ``flip``
         / ``180``, ``auto`` / ``reset`` (clear the override, back to EXIF-only),
         or an explicit integer string of degrees. Returns the row's new state.
+
+        ``rel_path`` may also be an absolute path inside ``pic_dir`` (the Remote
+        only knows the player's absolute path); it is mapped to the catalog key.
+        Paths outside the library resolve to ``None`` (not found).
         """
+        key = self.catalog_key(rel_path)
+        if key is None:
+            return None
+        rel_path = key
         row = self._repo.get(rel_path)
         if row is None:
             # The media may not be curated yet (e.g. rotated straight from the
-            # Remote). Create a minimal durable row so the rotation can be stored.
+            # Remote). Create a minimal durable row so the rotation can be
+            # stored — but only for a file that really exists in the library,
+            # so a malformed path can never create a phantom entry.
+            if not os.path.isfile(os.path.join(self.pic_dir(), rel_path)):
+                return None
             filename = os.path.basename(rel_path)
             ext = os.path.splitext(filename)[1].lower()
             video_exts = {".mp4", ".mov", ".m4v", ".avi", ".mkv", ".webm", ".3gp"}
@@ -423,6 +435,22 @@ class CatalogService:
             new = (new // 90) * 90 % 360
         self.update(rel_path, {"manual_rotation": new}, origin=origin)
         return {"rel_path": rel_path, "manual_rotation": new}
+
+    def catalog_key(self, path: str) -> str | None:
+        """Map a catalog key or an absolute path to the catalog key.
+
+        The key is the path relative to ``pic_dir``. Absolute paths must lie
+        inside ``pic_dir``; anything resolving outside it (``..``, another
+        directory) or to the root itself returns ``None``.
+        """
+        if not path:
+            return None
+        root = os.path.realpath(self.pic_dir())
+        candidate = path if os.path.isabs(path) else os.path.join(root, path)
+        full = os.path.realpath(candidate)
+        if full == root or os.path.commonpath([full, root]) != root:
+            return None
+        return os.path.relpath(full, root)
 
     def manual_rotation_for(self, abs_path: str) -> int:
         """Return the manual rotation (degrees clockwise) for an absolute media path."""

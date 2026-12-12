@@ -1228,6 +1228,7 @@ class PlaybackEngine:
         deleted_dir = os.path.expanduser(deleted_dir_config)
 
         moved_ids: list[int] = []
+        moved_files: list[tuple[str, int]] = []
         try:
             os.makedirs(deleted_dir, exist_ok=True)
             for media_id in delete_ids:
@@ -1246,15 +1247,22 @@ class PlaybackEngine:
 
                 filename = os.path.basename(filepath)
                 dest_path = os.path.join(deleted_dir, filename)
+                if os.path.exists(dest_path):
+                    # Same name deleted before (e.g. from another folder): keep both.
+                    stem, ext = os.path.splitext(filename)
+                    dest_path = os.path.join(deleted_dir, f"{stem}.{time.time_ns()}{ext}")
 
+                size = os.path.getsize(filepath)
                 shutil.move(filepath, dest_path)
                 moved_ids.append(media_id)
+                moved_files.append((filepath, size))
                 self._logger.info(f"Moved deleted file to: {dest_path}")
 
             if not moved_ids:
                 self._logger.warning("No files were deleted for the current delete request.")
                 return
 
+            self._queue_source_delete(moved_files)
             self._playlist_manager.delete_media_ids(moved_ids)
 
             # Immediately transition to next media
@@ -1262,6 +1270,53 @@ class PlaybackEngine:
 
         except Exception as e:
             self._logger.error(f"Failed to delete current media: {e}")
+
+    def _queue_source_delete(self, moved_files: list[tuple[str, int]]) -> None:
+        """Ask the host to delete the files from the sync source (Dropbox) too.
+
+        The container has no rclone/credentials: it drops one JSON request per
+        file in ``<control>/delete-requests/`` (the host bridge, see
+        ``deploy/delete_source.py``) and touches ``<control>/sync-request`` so the
+        host sync runs now. The host deletes the remote copy before the next
+        copy and, while a request is pending, keeps the file out of the copy, so
+        a deleted photo is never pulled back. Without the bridge this is a no-op
+        (local delete only, as before).
+        """
+        import json
+        import uuid
+
+        control = os.environ.get("FP_CONTROL_DIR", "/control")
+        if not os.path.isdir(control):
+            return
+        if self._config_repository:
+            pic_dir = self._config_repository.get_app_config(
+                "model.pic_dir", self._config.get("pic_dir", "~/Pictures")
+            )
+        else:
+            pic_dir = self._config.get("pic_dir", "~/Pictures")
+        root = os.path.realpath(os.path.expanduser(str(pic_dir)))
+        queue = os.path.join(control, "delete-requests")
+        queued = 0
+        try:
+            os.makedirs(queue, exist_ok=True)
+            for filepath, size in moved_files:
+                full = os.path.realpath(filepath)
+                if os.path.commonpath([full, root]) != root or full == root:
+                    self._logger.warning("Not in the library, source kept: %s", filepath)
+                    continue
+                rel = os.path.relpath(full, root)
+                name = f"{time.time_ns()}-{uuid.uuid4().hex[:8]}.json"
+                tmp = os.path.join(queue, f".{name}.tmp")
+                with open(tmp, "w", encoding="utf-8") as fh:
+                    json.dump({"path": rel, "size": size, "requested_at": time.time()}, fh)
+                os.replace(tmp, os.path.join(queue, name))
+                queued += 1
+            if queued:
+                with open(os.path.join(control, "sync-request"), "w", encoding="utf-8") as fh:
+                    fh.write("delete")
+                self._logger.info("Queued %d source delete request(s)", queued)
+        except OSError as exc:
+            self._logger.error("Could not queue source delete: %s", exc)
 
     def _handle_purge_command(self) -> None:
         """Handle the PURGE_FILES command by cleaning up the database."""

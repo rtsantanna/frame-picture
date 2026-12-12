@@ -230,7 +230,7 @@
       "left": "Left",
       "right": "Right",
       "deleteTitle": "Delete portrait pair",
-      "deletePrompt": "Choose which image from the current pair should be deleted.",
+      "deletePrompt": "Choose which image from the current pair should be deleted. It leaves the frame and the sync source (Dropbox) too.",
       "deleteLeft": "Delete left",
       "deleteRight": "Delete right",
       "deleteBoth": "Delete both"
@@ -245,6 +245,9 @@
       "pause": "Pause",
       "brightness": "Brightness",
       "delete": "Delete current media",
+      "deleteConfirmTitle": "Delete this media?",
+      "deleteConfirmPrompt": "It leaves the frame and the sync source too (Dropbox keeps it in its deleted files, where it can still be restored).",
+      "deleteConfirm": "Delete",
       "shuffleOn": "Shuffle on",
       "shuffleOff": "Shuffle off",
       "shuffleMode": "Shuffle mode",

@@ -5,6 +5,7 @@ import { usePlayerStore } from '../stores/player'
 import type { MediaItem } from '../stores/player'
 import { useCatalogStore } from '../stores/catalog'
 import { useConfigStore } from '../stores/config'
+import { mediaPathFromUrl } from '../utils/media-url'
 import type { LocationOption } from '../stores/config'
 import { useI18n } from 'vue-i18n'
 import {
@@ -55,16 +56,16 @@ const isRotatingCurrent = ref(false)
 async function rotateCurrent() {
   const m = currentMedia.value
   if (!m?.file_path || !canRotateCurrent.value) return
-  const picDir = (appConfig.value?.model?.pic_dir as string | undefined) || ''
-  let rel = m.file_path
-  if (picDir && rel.startsWith(picDir)) rel = rel.slice(picDir.length).replace(/^\/+/, '')
-  else rel = rel.split('/').pop() || rel
+  // The player store turns file_path into a display URL (/media?path=...);
+  // recover the real backend path and let the API map it to the catalog key
+  // (relative to model.pic_dir, which is not exposed to the Remote).
+  const path = mediaPathFromUrl(m.file_path)
   isRotatingCurrent.value = true
   try {
-    await catalogStore.rotateItem(rel, 'right')
+    await catalogStore.rotateItem(path, 'right')
     playerStore.sendCommand('RELOAD')
-  } catch {
-    /* surfaced elsewhere */
+  } catch (err) {
+    console.error('Rotate current media failed', err)
   } finally {
     isRotatingCurrent.value = false
   }
@@ -436,12 +437,20 @@ const retryMediaImage = (media: MediaItem | null | undefined) => {
 const pairSideLabel = (index: number) =>
   index === 0 ? t('remote.pair.left') : t('remote.pair.right')
 
+// Deleting also removes the file from the sync source (Dropbox, via the host
+// bridge), so a single photo is confirmed too — not only portrait pairs.
+const showDeleteDialog = ref(false)
 const handleDeleteClick = () => {
   if (isPortraitPair.value) {
     showPairDeleteDialog.value = true
     return
   }
+  showDeleteDialog.value = true
+}
+
+const confirmDeleteSingle = () => {
   playerStore.sendCommand('DELETE')
+  showDeleteDialog.value = false
 }
 
 const pairDeleteIds = (target: 'left' | 'right' | 'both') => {
@@ -1883,6 +1892,38 @@ const metadataFields = computed(() => {
           @click="deletePair('both')"
         >
           {{ t('remote.pair.deleteBoth') }}
+        </button>
+      </div>
+    </AppDialog>
+
+    <AppDialog
+      :open="showDeleteDialog"
+      :title="t('remote.controls.deleteConfirmTitle')"
+      :description="t('remote.controls.deleteConfirmPrompt')"
+      max-width="md"
+      @close="showDeleteDialog = false"
+    >
+      <p
+        v-if="selectedMediaItem"
+        class="mt-4 truncate text-sm font-semibold text-gray-900 dark:text-gray-100"
+        :title="fileNameFor(selectedMediaItem)"
+      >
+        {{ fileNameFor(selectedMediaItem) }}
+      </p>
+      <div class="mt-6 grid grid-cols-2 gap-3">
+        <button
+          type="button"
+          class="inline-flex items-center justify-center rounded-xl border border-gray-300 px-4 py-2.5 text-sm font-semibold text-gray-700 transition-colors hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700"
+          @click="showDeleteDialog = false"
+        >
+          {{ t('common.cancel') }}
+        </button>
+        <button
+          type="button"
+          class="inline-flex items-center justify-center rounded-xl bg-red-600 px-4 py-2.5 text-sm font-bold text-white transition-colors hover:bg-red-500 focus:outline-none focus:ring-2 focus:ring-red-500/50"
+          @click="confirmDeleteSingle"
+        >
+          {{ t('remote.controls.deleteConfirm') }}
         </button>
       </div>
     </AppDialog>

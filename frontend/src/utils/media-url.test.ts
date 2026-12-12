@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { normalizeMediaUrl, normalizeMediaUrls } from './media-url'
+import { mediaPathFromUrl, normalizeMediaUrl, normalizeMediaUrls } from './media-url'
 import type { MediaItem } from '../stores/player'
 
 const originalDev = import.meta.env.DEV
@@ -100,5 +100,29 @@ describe('normalizeMediaUrls', () => {
     }
     const result = normalizeMediaUrls(media)
     expect(result.items?.[0].items?.[0].file_path).toBe('http://localhost:9000/media?path=deep.jpg')
+  })
+})
+
+describe('mediaPathFromUrl', () => {
+  it('recovers the absolute path from a production media URL', () => {
+    expect(
+      mediaPathFromUrl('http://192.168.69.137:9000/media?path=%2Fdata%2Fphotos%2Ffile_017590.jpg')
+    ).toBe('/data/photos/file_017590.jpg')
+  })
+
+  it('recovers the path from a relative media URL with spaces and subfolders', () => {
+    expect(mediaPathFromUrl('/media?path=%2Fdata%2Fphotos%2FF%C3%A9rias%202024%2Fa%20b.jpg')).toBe(
+      '/data/photos/Férias 2024/a b.jpg'
+    )
+  })
+
+  it('round-trips normalizeMediaUrl', () => {
+    const path = '/data/photos/sub/img (1).jpg'
+    expect(mediaPathFromUrl(normalizeMediaUrl(path))).toBe(path)
+  })
+
+  it('returns non-media values unchanged', () => {
+    expect(mediaPathFromUrl('/data/photos/x.jpg')).toBe('/data/photos/x.jpg')
+    expect(mediaPathFromUrl('')).toBe('')
   })
 })

@@ -230,7 +230,7 @@
       "left": "Esquerda",
       "right": "Direita",
       "deleteTitle": "Excluir par retrato",
-      "deletePrompt": "Escolha qual imagem do par atual deve ser excluída.",
+      "deletePrompt": "Escolha qual imagem do par atual deve ser excluída. Ela sai do porta-retrato e também do Dropbox.",
       "deleteLeft": "Excluir esquerda",
       "deleteRight": "Excluir direita",
       "deleteBoth": "Excluir ambas"
@@ -245,6 +245,9 @@
       "pause": "Pausar",
       "brightness": "Brilho",
       "delete": "Excluir mídia atual",
+      "deleteConfirmTitle": "Excluir esta mídia?",
+      "deleteConfirmPrompt": "Sai do porta-retrato e também do Dropbox (vai para os arquivos excluídos do Dropbox, de onde ainda pode ser restaurada).",
+      "deleteConfirm": "Excluir",
       "shuffleOn": "Aleatório ligado",
       "shuffleOff": "Aleatório desligado",
       "shuffleMode": "Modo aleatório",

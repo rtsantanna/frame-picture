@@ -5,7 +5,9 @@
 # button, guarded by a single flock so the two can never run concurrently.
 # Semantics are deliberately `rclone copy` (never `sync`): new remote files are
 # pulled in; files deleted on Dropbox are NOT removed locally; local files are
-# never pushed or deleted; no remote deletions ever happen.
+# never pushed. The ONLY remote deletion is an explicit operator delete on the
+# frame (Remote "Excluir"), queued by the player in control/delete-requests/
+# and applied by delete_source.py below (Dropbox keeps it in its deleted files).
 #
 # --ignore-existing is what keeps the Photo Optimizer safe: once a local file
 # exists (even after we shrink it in place) rclone skips it, so an optimized
@@ -58,6 +60,22 @@ write_metrics true "running" 0 "$(find "$PHOTOS" -type f 2>/dev/null | wc -l)" 0
 before=$(find "$PHOTOS" -type f 2>/dev/null | wc -l)
 echo "$(date -Is) [$REASON] sync start (before=$before)" >> "$LOG"
 
+# --- operator deletions ------------------------------------------------------
+# Photos deleted on the frame are deleted from the remote first (so the
+# divergence check below does not report them), and any request still pending
+# (no network, remote error) keeps the file out of the copy, so a deleted photo
+# is never pulled back. Never fatal to the sync itself.
+DELETE_PY="$(dirname "$0")/delete_source.py"
+EXCLUDE_ARGS=()
+if command -v python3 >/dev/null 2>&1 && [ -f "$DELETE_PY" ]; then
+  FP_CONTROL_DIR="$CONTROL" PIC_DIR="$PHOTOS" FP_RCLONE_REMOTE="$REMOTE" \
+    python3 "$DELETE_PY" >> "$LOG" 2>&1 \
+    || echo "$(date -Is) [$REASON] source delete step failed" >> "$LOG"
+fi
+if [ -s "$CONTROL/delete-exclude.txt" ]; then
+  EXCLUDE_ARGS=(--exclude-from "$CONTROL/delete-exclude.txt")
+fi
+
 # --- divergence detection (Missao 04 item 4) --------------------------------
 # Snapshot the CURRENT remote metadata and compare it to the persistent
 # manifest of what we last imported. This runs BEFORE the copy, so an
@@ -77,7 +95,7 @@ if command -v python3 >/dev/null 2>&1 && [ -f "$MANIFEST_PY" ]; then
 fi
 
 /usr/bin/rclone copy "$REMOTE" "$PHOTOS" \
-  --ignore-existing --transfers 4 \
+  --ignore-existing --transfers 4 "${EXCLUDE_ARGS[@]}" \
   --log-file "$LOG" --log-level INFO
 rc=$?
 

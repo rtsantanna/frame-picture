@@ -1848,12 +1848,14 @@ def create_app(
     ) -> dict[str, Any]:
         """Apply a non-destructive manual rotation (does not modify the original
         file). ``action``: right | left | flip | auto. Preserves approval,
-        description, GPS, EXIF and visibility; records a history event."""
+        description, GPS, EXIF and visibility; records a history event.
+        ``rel_path`` may also be an absolute path inside the library (used by
+        the Remote, which only knows the player's path)."""
         svc = _require_catalog()
         result = svc.rotate(rel_path, payload.action)
         if result is None:
             raise HTTPException(status_code=404, detail="Catalog entry not found")
-        return svc.get(rel_path) or result
+        return svc.get(result["rel_path"]) or result
 
     def _resolve_batch_targets(payload: Any) -> list[str]:
         svc = _require_catalog()

@@ -1818,6 +1818,94 @@ def test_engine_delete_single_moves_file_and_removes_cache_row(
     mock_playlist_manager.delete_media_ids.assert_called_once_with([1])
 
 
+def test_engine_delete_queues_source_delete_for_host(
+    mock_event_publisher: MagicMock,
+    mock_event_subscriber: MagicMock,
+    mock_playlist_manager: MagicMock,
+    mock_renderer: MagicMock,
+    config: dict[str, Any],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import json
+
+    library = tmp_path / "photos"
+    (library / "sub").mkdir(parents=True)
+    image_file = library / "sub" / "image.jpg"
+    image_file.write_bytes(b"image")
+    control = tmp_path / "control"
+    control.mkdir()
+    deleted_dir = tmp_path / "deleted"
+    (deleted_dir).mkdir()
+    (deleted_dir / "image.jpg").write_bytes(b"older")  # same name deleted before
+    monkeypatch.setenv("FP_CONTROL_DIR", str(control))
+    media_item = MediaItem(
+        id=1,
+        filepath=str(image_file),
+        media_type=MediaType.IMAGE,
+        filename="image.jpg",
+        directory_id=1,
+        file_size=5,
+        last_modified=1.0,
+    )
+    mock_playlist_manager.get_current.return_value = DisplayItem.single(media_item)
+    mock_playlist_manager.resolve_current_delete_ids.return_value = [1]
+    config["deleted_pictures"] = str(deleted_dir)
+    config["pic_dir"] = str(library)
+    engine = PlaybackEngine(
+        mock_event_publisher, mock_event_subscriber, mock_playlist_manager, mock_renderer, config
+    )
+
+    with patch.object(engine, "_trigger_next_media"):
+        engine._handle_delete_command()
+
+    requests = list((control / "delete-requests").glob("*.json"))
+    assert len(requests) == 1
+    payload = json.loads(requests[0].read_text())
+    assert payload["path"] == "sub/image.jpg"
+    assert payload["size"] == 5
+    assert (control / "sync-request").exists()
+    # the earlier deletion with the same name was kept
+    assert (deleted_dir / "image.jpg").read_bytes() == b"older"
+    assert len(list(deleted_dir.iterdir())) == 2
+
+
+def test_engine_delete_without_control_bridge_is_local_only(
+    mock_event_publisher: MagicMock,
+    mock_event_subscriber: MagicMock,
+    mock_playlist_manager: MagicMock,
+    mock_renderer: MagicMock,
+    config: dict[str, Any],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    image_file = tmp_path / "image.jpg"
+    image_file.write_bytes(b"image")
+    monkeypatch.setenv("FP_CONTROL_DIR", str(tmp_path / "no-bridge"))
+    media_item = MediaItem(
+        id=1,
+        filepath=str(image_file),
+        media_type=MediaType.IMAGE,
+        filename="image.jpg",
+        directory_id=1,
+        file_size=5,
+        last_modified=1.0,
+    )
+    mock_playlist_manager.get_current.return_value = DisplayItem.single(media_item)
+    mock_playlist_manager.resolve_current_delete_ids.return_value = [1]
+    config["deleted_pictures"] = str(tmp_path / "deleted")
+    engine = PlaybackEngine(
+        mock_event_publisher, mock_event_subscriber, mock_playlist_manager, mock_renderer, config
+    )
+
+    with patch.object(engine, "_trigger_next_media"):
+        engine._handle_delete_command()
+
+    assert not image_file.exists()
+    assert not (tmp_path / "no-bridge").exists()
+    mock_playlist_manager.delete_media_ids.assert_called_once_with([1])
+
+
 def test_engine_delete_failed_move_leaves_cache_row(
     mock_event_publisher: MagicMock,
     mock_event_subscriber: MagicMock,
