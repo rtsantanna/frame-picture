@@ -37,6 +37,7 @@ from picframe.api.models import (
     AppConfig,
     BasicAuthConfigRequest,
     BasicAuthConfigResponse,
+    DisplayPowerRequest,
     EmptyConfigResponse,
     FilesystemBrowseResponse,
     FilesystemEntryDTO,
@@ -1619,6 +1620,26 @@ def create_app(
         if event_publisher:
             event_publisher.publish(CommandEvent(command=Command.SHUTDOWN_HOST))
         return {"status": "shutting down"}
+
+    @app.post(
+        "/api/display",
+        response_model=StatusResponse,
+        tags=["System"],
+        summary="Turn the HDMI display on or off",
+        description=(
+            "Queue DISPLAY_ON or DISPLAY_OFF on the event bus: the same commands the Remote "
+            "screen sends over the WebSocket, so it has the same (public) access level. "
+            "Used by Home Assistant to blank the screen during a power outage."
+        ),
+        responses={503: {"model": APIErrorResponse, "description": "Event bus unavailable."}},
+    )
+    async def api_display(request: DisplayPowerRequest) -> dict[str, str]:
+        """Turn the physical display on or off through the DisplayPowerManager."""
+        if event_publisher is None:
+            raise HTTPException(status_code=503, detail="Event bus unavailable")
+        command = Command.DISPLAY_ON if request.on else Command.DISPLAY_OFF
+        event_publisher.publish(CommandEvent(command=command))
+        return {"status": "display_on" if request.on else "display_off"}
 
     @app.get(
         "/api/system/service-status",

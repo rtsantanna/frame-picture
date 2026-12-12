@@ -27,6 +27,12 @@ class StatusResponse(BaseModel):
     status: str = Field(description="Result or queued command state.")
 
 
+class DisplayPowerRequest(BaseModel):
+    """Body of POST /api/display."""
+
+    on: bool = Field(description="True turns the HDMI output on, False turns it off.")
+
+
 class StatusMessageResponse(StatusResponse):
     """Status response with an optional explanatory message."""
 
