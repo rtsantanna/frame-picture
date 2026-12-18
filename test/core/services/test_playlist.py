@@ -1,3 +1,4 @@
+import random
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock, patch
@@ -308,21 +309,60 @@ def test_fewer_repeats_pushes_recently_displayed_slots_later(
         "model.shuffle": True,
         "model.portrait_pairs": False,
     }.get(key, default)
-    candidate_orders = [
-        [rows[2], rows[1], rows[0]],
-        [rows[0], rows[1], rows[2]],
-        [rows[1], rows[2], rows[0]],
-    ]
-
-    def fake_shuffle(candidate: list[list[dict[str, Any]]]) -> None:
-        order = candidate_orders.pop(0) if candidate_orders else [rows[2], rows[0], rows[1]]
-        candidate[:] = [[item] for item in order]
-
     manager = PlaylistManager(mock_media_repo, config_repo)
-    with patch("random.shuffle", fake_shuffle):
-        manager.build_playlist()
+    manager.build_playlist()
 
+    # Three slots -> one-slot bands -> strict longest-unseen-first order.
     assert [slot[0]["id"] for slot in manager._display_playlist] == [1, 2, 3]
+
+
+def _slot(media_id: int, last_displayed: float) -> list[dict[str, Any]]:
+    return [{"id": media_id, "last_displayed": last_displayed}]
+
+
+def test_fewer_repeats_never_shown_first_and_recent_slots_last() -> None:
+    manager = PlaylistManager(Mock(), None)
+    # 5 never shown + 95 shown at times 1..95 (95 = most recent).
+    slots = [_slot(1000 + i, 0.0) for i in range(5)]
+    slots += [_slot(i, float(i)) for i in range(1, 96)]
+
+    for _ in range(50):
+        random.shuffle(slots)
+        ordered = manager._shuffle_fewer_repeats(slots)
+        ids = [slot[0]["id"] for slot in ordered]
+        assert sorted(ids) == sorted(slot[0]["id"] for slot in slots)
+        assert set(ids[:5]) == set(range(1000, 1005))
+        # band = ceil(100 * 0.10) = 10: the 10 most recently shown stay in the
+        # final 10 positions, so none of them can come back early.
+        assert set(ids[-10:]) == set(range(86, 96))
+
+
+def test_fewer_repeats_still_varies_order_inside_bands() -> None:
+    manager = PlaylistManager(Mock(), None)
+    slots = [_slot(i, float(i)) for i in range(1, 201)]
+    orders = {tuple(s[0]["id"] for s in manager._shuffle_fewer_repeats(slots)) for _ in range(5)}
+    assert len(orders) > 1
+
+
+def test_fewer_repeats_rebuild_mid_pass_keeps_unseen_slots_ahead() -> None:
+    """End-of-pass reshuffle or a settings save must not bring back photos just shown."""
+    manager = PlaylistManager(Mock(), None)
+    # Previous pass: all 100 shown at times 1..100. Current pass already showed
+    # 30 of them again (times 1000..1029) when the playlist is rebuilt.
+    already_this_pass = set(random.sample(range(1, 101), 30))
+    slots = []
+    t = 1000.0
+    for media_id in range(1, 101):
+        if media_id in already_this_pass:
+            slots.append(_slot(media_id, t))
+            t += 1
+        else:
+            slots.append(_slot(media_id, float(media_id)))
+
+    ordered = manager._shuffle_fewer_repeats(slots)
+    ids = [slot[0]["id"] for slot in ordered]
+    assert set(ids[:70]) == set(range(1, 101)) - already_this_pass
+    assert set(ids[70:]) == already_this_pass
 
 
 def test_fewer_repeats_preserves_portrait_pair_slots(mock_media_repo: Mock) -> None:

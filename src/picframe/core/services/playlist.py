@@ -30,7 +30,12 @@ from picframe.core.services.resource_paths import PICFRAME_DATA_TOKEN, ResourceP
 logger = logging.getLogger(__name__)
 
 _FILE_MTIME_TOLERANCE = 1e-6
-_FEWER_REPEATS_CANDIDATES = 12
+# Fewer-repeats ordering: slots are ordered by how long ago they were last
+# shown and shuffled only inside consecutive bands of this fraction of the
+# playlist. A slot shown recently therefore lands in the last band and cannot
+# come back before (1 - fraction) of the others have been shown, even when the
+# playlist is rebuilt (end of a pass, settings saved, restart).
+_FEWER_REPEATS_BAND_FRACTION = 0.10
 
 
 def _config_optional_int(value: Any) -> int | None:
@@ -643,50 +648,44 @@ class PlaylistManager:
         self,
         display_playlist: list[list[dict[str, Any]]],
     ) -> list[list[dict[str, Any]]]:
-        """Choose a random order that keeps recently displayed slots later."""
+        """Order slots from longest-unseen to most recently shown.
+
+        Slots never shown come first, shuffled. Shown slots are sorted by their
+        last display time and shuffled only inside consecutive bands of
+        ``_FEWER_REPEATS_BAND_FRACTION`` of the playlist, so the order still
+        varies from pass to pass while a slot shown in the last band's worth of
+        displays cannot return before the rest of the library has been shown.
+        Rebuilds mid-pass keep working: slots not yet shown in the current pass
+        carry older timestamps and stay ahead of the ones just shown.
+        """
         if len(display_playlist) <= 1:
             return list(display_playlist)
 
-        best_candidate: list[list[dict[str, Any]]] | None = None
-        best_score: float | None = None
-
-        for _ in range(_FEWER_REPEATS_CANDIDATES):
-            candidate = list(display_playlist)
-            random.shuffle(candidate)
-            score = self._score_fewer_repeats_candidate(candidate)
-            if best_candidate is None or best_score is None or score > best_score:
-                best_candidate = candidate
-                best_score = score
-
-        return best_candidate or list(display_playlist)
-
-    @classmethod
-    def _score_fewer_repeats_candidate(
-        cls,
-        display_playlist: list[list[dict[str, Any]]],
-    ) -> float:
-        """Higher score means recently displayed slots appear later."""
-        last_displayed_values = [cls._slot_last_displayed(slot) for slot in display_playlist]
-        displayed_values = [value for value in last_displayed_values if value > 0]
-        if not displayed_values:
-            return 0.0
-
-        oldest = min(displayed_values)
-        newest = max(displayed_values)
-        count = len(last_displayed_values)
-        score = 0.0
-
-        for index, last_displayed in enumerate(last_displayed_values):
-            if last_displayed <= 0:
-                recency_penalty = 0.0
-            elif newest <= oldest:
-                recency_penalty = 1.0
+        never_shown: list[list[dict[str, Any]]] = []
+        shown: list[tuple[float, list[dict[str, Any]]]] = []
+        for slot in display_playlist:
+            last_displayed = self._slot_last_displayed(slot)
+            if last_displayed > 0:
+                shown.append((last_displayed, slot))
             else:
-                recency_penalty = (last_displayed - oldest) / (newest - oldest)
-            early_weight = (count - index) / count
-            score -= early_weight * recency_penalty
+                never_shown.append(slot)
 
-        return score
+        random.shuffle(never_shown)
+        shown.sort(key=lambda entry: entry[0])
+        band = max(1, math.ceil(len(display_playlist) * _FEWER_REPEATS_BAND_FRACTION))
+
+        # Bands are aligned to the most recent end so the final band always
+        # holds exactly the ``band`` most recently shown slots; any remainder
+        # goes into the first (oldest) band.
+        ordered = never_shown
+        start = 0
+        end = len(shown) % band or band
+        while start < len(shown):
+            chunk = [slot for _, slot in shown[start:end]]
+            random.shuffle(chunk)
+            ordered.extend(chunk)
+            start, end = end, end + band
+        return ordered
 
     @staticmethod
     def _slot_last_displayed(slot: list[dict[str, Any]]) -> float:
